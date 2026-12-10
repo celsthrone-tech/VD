@@ -52,79 +52,82 @@ local pumpkinColor = Color3.fromRGB(255, 165, 40)
 local RunService = game:GetService("RunService")
 local HttpService = game:GetService("HttpService")
 
-local offsetCacheFile = "AndrisMatchaVD/offsets.json"
-local manualOffsets = {
-    -- Paste values here if the offsets site is down, e.g.
-    -- Animator = {ActiveAnimations = 0x0},
-}
-
-local function DecodeOffsets(body)
-    if type(body) ~= "string" then return nil end
-    body = string.gsub(body, "^[%s\239\187\191]+", "")
-    if string.sub(body, 1, 1) ~= "{" then return nil end
-    local ok, decoded = pcall(HttpService.JSONDecode, HttpService, body)
-    if not ok or type(decoded) ~= "table" then return nil end
-    local offsets = decoded.Offsets or decoded.offsets or decoded
-    return if type(offsets) == "table" and next(offsets) then offsets else nil
-end
-
-local function FetchOffsets()
-    local version = tostring(getrbxversion())
-    local urls = {
-        "https://offsets.imtheo.lol/" .. version .. "/offsets.json",
-        "https://offsets.imtheo.lol/offsets.json",
+local O, Offset
+do
+    local offsetCacheFile = "AndrisMatchaVD/offsets.json"
+    local manualOffsets = {
+        -- Paste values here if the offsets site is down, e.g.
+        -- Animator = {ActiveAnimations = 0x0},
     }
-    for _, url in urls do
-        local ok, body = pcall(httpget, url)
-        local offsets = ok and DecodeOffsets(body)
-        if offsets then
-            pcall(function()
-                if not isfolder("AndrisMatchaVD") then makefolder("AndrisMatchaVD") end
-                writefile(offsetCacheFile, HttpService:JSONEncode({Version = version, Offsets = offsets}))
-            end)
-            print("[MatchaVD] offsets loaded from " .. url)
-            return offsets
-        end
-        local reason = if ok then "bad response: " .. string.sub(tostring(body), 1, 80) else "request error: " .. tostring(body)
-        print("[MatchaVD] offsets " .. url .. " -> " .. reason)
+
+    local function DecodeOffsets(body)
+        if type(body) ~= "string" then return nil end
+        body = string.gsub(body, "^[%s\239\187\191]+", "")
+        if string.sub(body, 1, 1) ~= "{" then return nil end
+        local ok, decoded = pcall(HttpService.JSONDecode, HttpService, body)
+        if not ok or type(decoded) ~= "table" then return nil end
+        local offsets = decoded.Offsets or decoded.offsets or decoded
+        return if type(offsets) == "table" and next(offsets) then offsets else nil
     end
-    if isfile(offsetCacheFile) then
-        local ok, data = pcall(HttpService.JSONDecode, HttpService, readfile(offsetCacheFile))
-        if ok and type(data) == "table" and type(data.Offsets) == "table" then
-            if data.Version ~= version then
-                print("[MatchaVD] using cached offsets from " .. tostring(data.Version) .. " (Roblox updated, may be wrong)")
-            else
-                print("[MatchaVD] using cached offsets")
+
+    local function FetchOffsets()
+        local version = tostring(getrbxversion())
+        local urls = {
+            "https://offsets.imtheo.lol/" .. version .. "/offsets.json",
+            "https://offsets.imtheo.lol/offsets.json",
+        }
+        for _, url in urls do
+            local ok, body = pcall(httpget, url)
+            local offsets = ok and DecodeOffsets(body)
+            if offsets then
+                pcall(function()
+                    if not isfolder("AndrisMatchaVD") then makefolder("AndrisMatchaVD") end
+                    writefile(offsetCacheFile, HttpService:JSONEncode({Version = version, Offsets = offsets}))
+                end)
+                print("[MatchaVD] offsets loaded from " .. url)
+                return offsets
             end
-            return data.Offsets
+            local reason = if ok then "bad response: " .. string.sub(tostring(body), 1, 80) else "request error: " .. tostring(body)
+            print("[MatchaVD] offsets " .. url .. " -> " .. reason)
         end
-    end
-    print("[MatchaVD] couldn't load offsets from web or cache")
-    return {}
-end
-
-local O = FetchOffsets()
-for section, values in manualOffsets do
-    O[section] = O[section] or {}
-    for key, value in values do O[section][key] = value end
-end
-
-local function Offset(section, ...)
-    local group = O[section]
-    if type(group) ~= "table" then
-        local lower = string.lower(section)
-        for name, value in O do
-            if type(name) == "string" and string.lower(name) == lower and type(value) == "table" then
-                group = value
-                break
+        if isfile(offsetCacheFile) then
+            local ok, data = pcall(HttpService.JSONDecode, HttpService, readfile(offsetCacheFile))
+            if ok and type(data) == "table" and type(data.Offsets) == "table" then
+                if data.Version ~= version then
+                    print("[MatchaVD] using cached offsets from " .. tostring(data.Version) .. " (Roblox updated, may be wrong)")
+                else
+                    print("[MatchaVD] using cached offsets")
+                end
+                return data.Offsets
             end
         end
+        print("[MatchaVD] couldn't load offsets from web or cache")
+        return {}
     end
-    if type(group) ~= "table" then return nil end
-    for _, key in {...} do
-        if group[key] ~= nil then return tonumber(group[key]) end
+
+    O = FetchOffsets()
+    for section, values in manualOffsets do
+        O[section] = O[section] or {}
+        for key, value in values do O[section][key] = value end
     end
-    return nil
+
+    Offset = function(section, ...)
+        local group = O[section]
+        if type(group) ~= "table" then
+            local lower = string.lower(section)
+            for name, value in O do
+                if type(name) == "string" and string.lower(name) == lower and type(value) == "table" then
+                    group = value
+                    break
+                end
+            end
+        end
+        if type(group) ~= "table" then return nil end
+        for _, key in {...} do
+            if group[key] ~= nil then return tonumber(group[key]) end
+        end
+        return nil
+    end
 end
 
 local visibleOffset = 0x345
