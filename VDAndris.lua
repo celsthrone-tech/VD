@@ -111,29 +111,76 @@ do
         for key, value in values do O[section][key] = value end
     end
 
-    Offset = function(section, ...)
-        local group = O[section]
-        if type(group) ~= "table" then
-            local lower = string.lower(section)
-            for name, value in O do
-                if type(name) == "string" and string.lower(name) == lower and type(value) == "table" then
-                    group = value
-                    break
-                end
-            end
-        end
-        if type(group) ~= "table" then return nil end
-        for _, key in {...} do
-            if group[key] ~= nil then return tonumber(group[key]) end
+    local function Number(value)
+        if type(value) == "table" then value = value.Offset or value.offset or value.Value or value.value end
+        return tonumber(value)
+    end
+
+    local function FindKey(group, key)
+        if group[key] ~= nil then return Number(group[key]) end
+        local lower = string.lower(key)
+        for name, value in group do
+            if type(name) == "string" and string.lower(name) == lower then return Number(value) end
         end
         return nil
     end
+
+    local function FindSection(section)
+        if type(O[section]) == "table" then return O[section] end
+        local lower = string.lower(section)
+        for name, value in O do
+            if type(name) == "string" and string.lower(name) == lower and type(value) == "table" then return value end
+        end
+        return nil
+    end
+
+    -- Offset("Section", "Key", "OtherKeyName", ...) looks in one section.
+    -- A section of "*" searches every section for the key (only used for names that are unique).
+    Offset = function(section, ...)
+        for _, key in {...} do
+            if section == "*" then
+                for _, group in O do
+                    if type(group) == "table" then
+                        local value = FindKey(group, key)
+                        if value then return value end
+                    end
+                end
+            else
+                local group = FindSection(section)
+                local value = group and FindKey(group, key)
+                if value then return value end
+            end
+        end
+        return nil
+    end
+
+    -- Dump every section and key so renamed offsets are easy to find
+    pcall(function()
+        local out, sections = {}, {}
+        for name in O do sections[#sections + 1] = tostring(name) end
+        table.sort(sections)
+        for _, name in sections do
+            local group = O[name]
+            if type(group) == "table" then
+                local keys = {}
+                for key, value in group do keys[#keys + 1] = tostring(key) .. " = " .. tostring(if type(value) == "table" then "{table}" else value) end
+                table.sort(keys)
+                out[#out + 1] = "[" .. name .. "]"
+                for _, line in keys do out[#out + 1] = "    " .. line end
+            else
+                out[#out + 1] = name .. " = " .. tostring(group)
+            end
+        end
+        if not isfolder("AndrisMatchaVD") then makefolder("AndrisMatchaVD") end
+        writefile("AndrisMatchaVD/offsets_dump.txt", table.concat(out, "\n"))
+        print("[MatchaVD] offset sections: " .. table.concat(sections, ", "))
+    end)
 end
 
 local visibleOffset = 0x345
-local activeAnimationsOffset = Offset("Animator", "ActiveAnimations")
-local trackAnimationOffset = Offset("AnimationTrack", "Animation")
-local animationIdOffset = Offset("Misc", "AnimationId") or Offset("Animation", "AnimationId")
+local activeAnimationsOffset = Offset("Animator", "ActiveAnimations", "ActiveTracks", "PlayingAnimations") or Offset("*", "ActiveAnimations", "ActiveTracks")
+local trackAnimationOffset = Offset("AnimationTrack", "Animation", "AnimationPtr")
+local animationIdOffset = Offset("Misc", "AnimationId") or Offset("Animation", "AnimationId", "Id") or Offset("*", "AnimationId")
 local childrenStartOffset = Offset("Instance", "ChildrenStart", "Children")
 local childrenEndOffset = Offset("Instance", "ChildrenEnd")
 local nameOffset = 0x68
@@ -143,11 +190,22 @@ local memoryReady = childrenStartOffset and childrenEndOffset and nameOffset and
 
 do
     local missing = {}
-    for name, value in {ActiveAnimations = activeAnimationsOffset, TrackAnimation = trackAnimationOffset, AnimationId = animationIdOffset,
-        ChildrenStart = childrenStartOffset, ChildrenEnd = childrenEndOffset, Primitive = primitiveOffset, PrimitivePosition = primitivePositionOffset} do
-        if not value then missing[#missing + 1] = name end
+    local checks = {
+        {"Animator.ActiveAnimations", activeAnimationsOffset},
+        {"AnimationTrack.Animation", trackAnimationOffset},
+        {"Misc.AnimationId", animationIdOffset},
+        {"Instance.ChildrenStart", childrenStartOffset},
+        {"Instance.ChildrenEnd", childrenEndOffset},
+        {"BasePart.Primitive", primitiveOffset},
+        {"Primitive.Position", primitivePositionOffset},
+        {"Primitive.Rotation", Offset("Primitive", "Rotation")},
+        {"Humanoid.AutoRotate", Offset("Humanoid", "AutoRotate") or Offset("*", "AutoRotate")},
+    }
+    for _, check in checks do
+        if not check[2] then missing[#missing + 1] = check[1] end
     end
-    if #missing > 0 then print("[MatchaVD] missing offsets: " .. table.concat(missing, ", ")) end
+    if #missing > 0 then print("[MatchaVD] missing offsets: " .. table.concat(missing, ", ") .. " (see AndrisMatchaVD/offsets_dump.txt)") end
+end
 end
 
 local Players = game:GetService("Players")
@@ -2876,7 +2934,7 @@ end
 
 do
     local keyS = 0x53
-    local autoRotateOffset = Offset("Humanoid", "AutoRotate")
+    local autoRotateOffset = Offset("Humanoid", "AutoRotate") or Offset("*", "AutoRotate")
     local rotationOffset = Offset("Primitive", "Rotation")
     local turnThreshold = math.cos(math.rad(1))
 
